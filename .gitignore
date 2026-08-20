@@ -24,6 +24,15 @@
 .DS_Store
 *.pem
 
+# uploaded files
+/public/uploads/*
+!/public/uploads/.gitkeep
+
+# database (berisi password hash & data nyata — jangan pernah di-commit)
+/data/*.db
+/data/*.db-journal
+/data/*.sqlite
+
 # debug
 npm-debug.log*
 yarn-debug.log*
