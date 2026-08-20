@@ -105,9 +105,12 @@ export function InventoryClient({
         body: JSON.stringify(payload),
       });
       if (res.ok) {
+        const created = (await res.json()) as InventoryItem;
         (document.getElementById("create-form") as HTMLFormElement)?.reset();
         setShowCreate(false);
         await load();
+        setPhotoError("");
+        setEditing(created);
       } else {
         alert("Gagal menambah item");
       }
@@ -355,7 +358,7 @@ export function InventoryClient({
               Tampilkan di katalog publik (bisa dilihat umum via QR code)
             </label>
             <p className="md:col-span-2 text-xs text-muted-foreground">
-              Foto barang bisa ditambahkan setelah item disimpan, lewat tombol Edit.
+              Setelah disimpan, form akan terbuka lagi untuk menambahkan foto.
             </p>
             <div className="md:col-span-2 flex justify-end gap-2 mt-2">
               <Button type="button" variant="secondary" onClick={() => setShowCreate(false)}>

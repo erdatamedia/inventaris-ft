@@ -25,8 +25,8 @@
 *.pem
 
 # uploaded files
-/public/uploads/*
-!/public/uploads/.gitkeep
+/data/uploads/*
+!/data/uploads/.gitkeep
 
 # database (berisi password hash & data nyata — jangan pernah di-commit)
 /data/*.db

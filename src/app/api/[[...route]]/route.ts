@@ -392,19 +392,49 @@ app.delete("/inventory/items/:id", async (c) => {
   return c.json({ ok: true, changes: r.changes });
 });
 
-const UPLOAD_DIR = path.join(process.cwd(), "public", "uploads", "inventory");
+// Foto disimpan di luar /public dan di-serve lewat route API di bawah (bukan static file
+// Next.js) — build production Next.js men-snapshot isi /public saat build, sehingga file
+// yang ditambahkan setelah server jalan (mis. upload user) tidak pernah ditemukan dan selalu
+// 404. Menyajikannya lewat route handler dinamis menghindari masalah itu sepenuhnya.
+const UPLOAD_DIR = path.join(process.cwd(), "data", "uploads", "inventory");
 const ALLOWED_IMAGE_TYPES: Record<string, string> = {
   "image/jpeg": "jpg",
   "image/png": "png",
   "image/webp": "webp",
 };
+const IMAGE_CONTENT_TYPES: Record<string, string> = {
+  jpg: "image/jpeg",
+  png: "image/png",
+  webp: "image/webp",
+};
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
 async function deleteImageFile(imagePath: string | null) {
   if (!imagePath) return;
-  const abs = path.join(process.cwd(), "public", imagePath);
+  const filename = path.basename(imagePath);
+  const abs = path.join(UPLOAD_DIR, filename);
   await fs.unlink(abs).catch(() => {});
 }
+
+// Serve foto (publik, dibaca dari disk per-request)
+app.get("/uploads/inventory/:filename", async (c) => {
+  const filename = c.req.param("filename");
+  if (!/^[a-zA-Z0-9_.-]+$/.test(filename)) return c.json({ error: "Not found" }, 404);
+  const ext = filename.split(".").pop()?.toLowerCase() ?? "";
+  const contentType = IMAGE_CONTENT_TYPES[ext];
+  if (!contentType) return c.json({ error: "Not found" }, 404);
+  try {
+    const buf = await fs.readFile(path.join(UPLOAD_DIR, filename));
+    return new Response(new Uint8Array(buf), {
+      headers: {
+        "Content-Type": contentType,
+        "Cache-Control": "public, max-age=31536000, immutable",
+      },
+    });
+  } catch {
+    return c.json({ error: "Not found" }, 404);
+  }
+});
 
 // Upload foto item (admin only, dibatasi divisi sendiri)
 app.post("/inventory/items/:id/photo", async (c) => {
@@ -432,7 +462,7 @@ app.post("/inventory/items/:id/photo", async (c) => {
 
   await deleteImageFile(existing.imagePath);
 
-  const imagePath = `/uploads/inventory/${filename}`;
+  const imagePath = `/api/uploads/inventory/${filename}`;
   const res = db
     .update(inventory)
     .set({ imagePath, updatedAt: new Date().toISOString() })
