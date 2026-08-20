@@ -89,7 +89,6 @@ export function InventoryClient({
   const onCreate = useCallback(
     async (form: FormData) => {
       const payload = {
-        itemCode: String(form.get("itemCode") || "").trim(),
         name: String(form.get("name") || "").trim(),
         division: String(form.get("division") || "").trim(),
         location: String(form.get("location") || "").trim(),
@@ -324,8 +323,10 @@ export function InventoryClient({
               onCreate(new FormData(e.currentTarget));
             }}
           >
-            <Input name="itemCode" placeholder="Kode *" required />
             <Input name="name" placeholder="Nama *" required />
+            <div className="md:col-span-2 text-xs text-muted-foreground -mt-1">
+              Kode inventaris dibuat otomatis (format: INV/{"{Divisi}"}/{"{Tahun}"}/{"{Urut}"})
+            </div>
             <div>
               <label className="text-xs text-muted-foreground">Divisi</label>
               <input type="hidden" name="division" value={userDivision ?? ""} />

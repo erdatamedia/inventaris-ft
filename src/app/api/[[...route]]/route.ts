@@ -271,11 +271,27 @@ app.get("/inventory/items", (c) => {
 });
 
 // Create item (admin only, dibatasi divisi sendiri)
+// Kode inventaris SOP: INV/{KodeDivisi}/{Tahun}/{Urut} — dibuat otomatis, bukan input manual,
+// supaya format selalu konsisten dan jelas membedakan barang tiap divisi.
+function generateItemCode(division: string) {
+  const { inventory } = schema;
+  const year = new Date().getFullYear();
+  const code = divisionCode(division);
+  const prefix = `INV/${code}/${year}/`;
+  const countThisYear =
+    db
+      .select({ count: sql<number>`count(*)` })
+      .from(inventory)
+      .where(sql`${inventory.itemCode} like ${prefix + "%"}`)
+      .get()?.count ?? 0;
+  const seq = String(countThisYear + 1).padStart(3, "0");
+  return `${prefix}${seq}`;
+}
+
 app.post("/inventory/items", async (c) => {
   const auth = requireAdmin(c);
   const body = await c.req.json();
   const shape = z.object({
-    itemCode: z.string().min(1),
     name: z.string().min(1),
     division: z.string().min(1),
     location: z.string().optional().default(""),
@@ -291,7 +307,8 @@ app.post("/inventory/items", async (c) => {
     throw new HttpError(403, `Admin ${auth.division} hanya boleh menambah item divisi sendiri`);
   }
   const { inventory } = schema;
-  const res = db.insert(inventory).values(data).returning().get();
+  const itemCode = generateItemCode(data.division);
+  const res = db.insert(inventory).values({ ...data, itemCode }).returning().get();
   return c.json(res, 201);
 });
 
@@ -642,13 +659,16 @@ app.patch("/tickets/:id/status", async (c) => {
  * SURAT AJUAN (PROPOSALS)
  * ========================= */
 function divisionCode(division: string) {
-  return division
+  const words = division
     .replace(/[^a-zA-Z0-9 ]/g, "")
+    .trim()
     .split(/\s+/)
-    .map((w) => w[0])
-    .join("")
-    .toUpperCase()
-    .slice(0, 6) || "GEN";
+    .filter(Boolean);
+  if (words.length === 0) return "GEN";
+  // Satu kata (mis. "IT") -> ambil 3 huruf pertama agar tetap deskriptif.
+  if (words.length === 1) return words[0].slice(0, 3).toUpperCase() || "GEN";
+  // Banyak kata (mis. "Dokumentasi dan Publikasi") -> inisial tiap kata.
+  return words.map((w) => w[0]).join("").toUpperCase().slice(0, 6);
 }
 
 app.get("/proposals", (c) => {
