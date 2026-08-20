@@ -5,9 +5,11 @@ import { DataTable } from "@/components/data-table";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
-import { Plus, Tag, ImageOff } from "lucide-react";
+import { Plus, Tag, ImageOff, Star, X } from "lucide-react";
 import Link from "next/link";
 import { resizeImageFile } from "@/lib/image";
+
+type InventoryPhoto = { id: number; path: string };
 
 type InventoryItem = {
   id: number;
@@ -21,6 +23,7 @@ type InventoryItem = {
   unitPrice: number;
   acquiredAt?: string | null;
   imagePath?: string | null;
+  photos?: InventoryPhoto[];
   isPublic?: boolean;
   updatedAt?: string | null;
 };
@@ -118,9 +121,11 @@ export function InventoryClient({
     [load]
   );
 
-  const onEdit = useCallback((it: InventoryItem) => {
-    setEditing(it);
+  const onEdit = useCallback(async (it: InventoryItem) => {
     setPhotoError("");
+    setEditing(it);
+    const res = await fetch(`/api/inventory/items/${it.id}`, { cache: "no-store" });
+    if (res.ok) setEditing(await res.json());
   }, []);
 
   const onDelete = useCallback(
@@ -174,15 +179,17 @@ export function InventoryClient({
     [editing, load]
   );
 
-  const uploadPhoto = useCallback(
-    async (file: File) => {
-      if (!editing) return;
+  const uploadPhotos = useCallback(
+    async (files: File[]) => {
+      if (!editing || files.length === 0) return;
       setPhotoError("");
       setUploadingPhoto(true);
-      const resized = await resizeImageFile(file);
       const fd = new FormData();
-      fd.append("photo", resized);
-      const res = await fetch(`/api/inventory/items/${editing.id}/photo`, {
+      for (const file of files) {
+        const resized = await resizeImageFile(file);
+        fd.append("photos", resized);
+      }
+      const res = await fetch(`/api/inventory/items/${editing.id}/photos`, {
         method: "POST",
         body: fd,
       });
@@ -199,22 +206,45 @@ export function InventoryClient({
     [editing, load]
   );
 
-  const removePhoto = useCallback(async () => {
-    if (!editing) return;
-    setPhotoError("");
-    setUploadingPhoto(true);
-    const res = await fetch(`/api/inventory/items/${editing.id}/photo`, {
-      method: "DELETE",
-    });
-    setUploadingPhoto(false);
-    if (res.ok) {
-      const updated = (await res.json()) as InventoryItem;
-      setEditing(updated);
-      await load();
-    } else {
-      setPhotoError("Gagal menghapus foto");
-    }
-  }, [editing, load]);
+  const removePhoto = useCallback(
+    async (photoId: number) => {
+      if (!editing) return;
+      setPhotoError("");
+      setUploadingPhoto(true);
+      const res = await fetch(`/api/inventory/items/${editing.id}/photos/${photoId}`, {
+        method: "DELETE",
+      });
+      setUploadingPhoto(false);
+      if (res.ok) {
+        const updated = (await res.json()) as InventoryItem;
+        setEditing(updated);
+        await load();
+      } else {
+        setPhotoError("Gagal menghapus foto");
+      }
+    },
+    [editing, load]
+  );
+
+  const setCoverPhoto = useCallback(
+    async (photoId: number) => {
+      if (!editing) return;
+      setPhotoError("");
+      setUploadingPhoto(true);
+      const res = await fetch(`/api/inventory/items/${editing.id}/photos/${photoId}/cover`, {
+        method: "PATCH",
+      });
+      setUploadingPhoto(false);
+      if (res.ok) {
+        const updated = (await res.json()) as InventoryItem;
+        setEditing(updated);
+        await load();
+      } else {
+        setPhotoError("Gagal mengatur foto sampul");
+      }
+    },
+    [editing, load]
+  );
 
   const rows = useMemo(() => {
     return items.map((it) => [
@@ -372,49 +402,81 @@ export function InventoryClient({
 
       {canEdit && editing && (
         <Modal open={!!editing} onClose={() => setEditing(null)} title="Edit Item">
-          <div className="flex items-center gap-4 mb-4 pb-4 border-b">
-            {editing.imagePath ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={editing.imagePath}
-                alt={editing.name}
-                className="h-20 w-20 rounded object-cover border"
-              />
+          <div className="mb-4 pb-4 border-b space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs text-muted-foreground">
+                Galeri Foto {editing.photos?.length ? `(${editing.photos.length})` : ""}
+              </span>
+              <label>
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  multiple
+                  className="hidden"
+                  disabled={uploadingPhoto}
+                  onChange={(e) => {
+                    const files = Array.from(e.target.files ?? []);
+                    if (files.length) uploadPhotos(files);
+                    e.target.value = "";
+                  }}
+                />
+                <span className="inline-flex items-center h-8 rounded-md px-3 text-sm border bg-background hover:bg-accent cursor-pointer">
+                  {uploadingPhoto ? "Mengupload…" : "+ Tambah Foto"}
+                </span>
+              </label>
+            </div>
+            {photoError && <p className="text-xs text-destructive">{photoError}</p>}
+            {editing.photos && editing.photos.length > 0 ? (
+              <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
+                {editing.photos.map((photo) => {
+                  const isCover = editing.imagePath === photo.path;
+                  return (
+                    <div
+                      key={photo.id}
+                      className="relative aspect-square rounded-md overflow-hidden border group"
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={photo.path}
+                        alt=""
+                        className="h-full w-full object-cover"
+                      />
+                      {isCover && (
+                        <span className="absolute bottom-1 left-1 inline-flex items-center gap-1 rounded bg-background/90 px-1.5 py-0.5 text-[10px] font-medium">
+                          <Star size={10} className="fill-current" /> Sampul
+                        </span>
+                      )}
+                      <div className="absolute inset-0 bg-black/0 group-hover:bg-black/40 transition-colors flex items-start justify-end gap-1 p-1 opacity-0 group-hover:opacity-100">
+                        {!isCover && (
+                          <button
+                            type="button"
+                            title="Jadikan sampul"
+                            disabled={uploadingPhoto}
+                            onClick={() => setCoverPhoto(photo.id)}
+                            className="size-6 flex items-center justify-center rounded bg-background/90 hover:bg-background"
+                          >
+                            <Star size={12} />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          title="Hapus foto"
+                          disabled={uploadingPhoto}
+                          onClick={() => removePhoto(photo.id)}
+                          className="size-6 flex items-center justify-center rounded bg-background/90 hover:bg-destructive hover:text-destructive-foreground"
+                        >
+                          <X size={12} />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             ) : (
               <div className="h-20 w-20 rounded border bg-muted flex items-center justify-center text-muted-foreground">
                 <ImageOff size={24} />
               </div>
             )}
-            <div className="space-y-2">
-              <label>
-                <input
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp"
-                  className="hidden"
-                  disabled={uploadingPhoto}
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    if (file) uploadPhoto(file);
-                    e.target.value = "";
-                  }}
-                />
-                <span className="inline-flex items-center h-8 rounded-md px-3 text-sm border bg-background hover:bg-accent cursor-pointer">
-                  {uploadingPhoto ? "Mengupload…" : "Upload Foto"}
-                </span>
-              </label>
-              {editing.imagePath && (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="destructive"
-                  disabled={uploadingPhoto}
-                  onClick={removePhoto}
-                >
-                  Hapus Foto
-                </Button>
-              )}
-              {photoError && <p className="text-xs text-destructive">{photoError}</p>}
-            </div>
           </div>
           <form
             className="grid grid-cols-1 md:grid-cols-4 gap-3"

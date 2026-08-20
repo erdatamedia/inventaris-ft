@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { headers as nextHeaders } from "next/headers";
 import { ArrowLeft, Wrench, ArrowUpCircle } from "lucide-react";
 import { PageTransition } from "@/components/page-transition";
+import { PhotoGallery } from "@/components/photo-gallery";
 
 type HistoryEntry = {
   id: number;
@@ -23,6 +24,7 @@ type PublicItem = {
   conditionNote?: string | null;
   acquiredAt?: string | null;
   imagePath?: string | null;
+  photos?: { id: number; path: string }[];
   history: HistoryEntry[];
 };
 
@@ -100,14 +102,7 @@ export default async function PublicItemDetailPage({
         <PageTransition>
         <div className="space-y-6">
         <div className="rounded-lg border bg-card overflow-hidden">
-          {item.imagePath ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={item.imagePath} alt={item.name} className="w-full h-64 object-cover" />
-          ) : (
-            <div className="w-full h-48 bg-muted flex items-center justify-center text-muted-foreground text-sm">
-              Tidak ada foto
-            </div>
-          )}
+          <PhotoGallery photos={item.photos ?? []} alt={item.name} />
           <div className="px-6 pb-6 pt-4 space-y-4">
             <div className="flex items-start justify-between gap-3">
               <div>

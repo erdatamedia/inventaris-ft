@@ -29,6 +29,15 @@ export const inventory = sqliteTable("inventory", {
   updatedAt: text("updated_at").default(sql`CURRENT_TIMESTAMP`),
 });
 
+/** GALERI FOTO INVENTARIS (banyak foto per barang; inventory.imagePath = cover/thumbnail) */
+export const inventoryPhotos = sqliteTable("inventory_photos", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  itemId: integer("item_id").notNull(),
+  path: text("path").notNull(),
+  sortOrder: integer("sort_order").notNull().default(0),
+  createdAt: text("created_at").default(sql`CURRENT_TIMESTAMP`),
+});
+
 /** MAINTENANCE & UPGRADE (tiket) */
 export const tickets = sqliteTable("tickets", {
   id: integer("id").primaryKey({ autoIncrement: true }),

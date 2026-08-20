@@ -316,13 +316,19 @@ app.post("/inventory/items", async (c) => {
 app.get("/inventory/items/:id", (c) => {
   const auth = requireAuth(c);
   const id = Number(c.req.param("id"));
-  const { inventory } = schema;
+  const { inventory, inventoryPhotos } = schema;
   const item = db.select().from(inventory).where(eq(inventory.id, id)).get();
   if (!item) return c.json({ error: "Not found" }, 404);
   if (auth.role === "admin" && auth.division && item.division !== auth.division) {
     throw new HttpError(403, `Admin ${auth.division} hanya boleh melihat item divisi sendiri`);
   }
-  return c.json(item);
+  const photos = db
+    .select()
+    .from(inventoryPhotos)
+    .where(eq(inventoryPhotos.itemId, id))
+    .orderBy(asc(inventoryPhotos.sortOrder))
+    .all();
+  return c.json({ ...item, photos });
 });
 
 // Update item (admin only, dibatasi divisi sendiri)
@@ -361,7 +367,7 @@ app.patch("/inventory/items/:id", async (c) => {
 app.delete("/inventory/items/:id", async (c) => {
   const auth = requireAdmin(c);
   const id = Number(c.req.param("id"));
-  const { inventory, tickets, proposals } = schema;
+  const { inventory, tickets, proposals, inventoryPhotos } = schema;
   const existing = db.select().from(inventory).where(eq(inventory.id, id)).get();
   if (!existing) return c.json({ error: "Not found" }, 404);
   if (auth.division && existing.division !== auth.division) {
@@ -387,7 +393,16 @@ app.delete("/inventory/items/:id", async (c) => {
     db.delete(tickets).where(eq(tickets.itemId, id)).run();
   }
 
-  await deleteImageFile(existing.imagePath);
+  const galleryPhotos = db
+    .select()
+    .from(inventoryPhotos)
+    .where(eq(inventoryPhotos.itemId, id))
+    .all();
+  for (const photo of galleryPhotos) {
+    await deleteImageFile(photo.path);
+  }
+  db.delete(inventoryPhotos).where(eq(inventoryPhotos.itemId, id)).run();
+
   const r = db.delete(inventory).where(eq(inventory.id, id)).run();
   return c.json({ ok: true, changes: r.changes });
 });
@@ -436,60 +451,136 @@ app.get("/uploads/inventory/:filename", async (c) => {
   }
 });
 
-// Upload foto item (admin only, dibatasi divisi sendiri)
-app.post("/inventory/items/:id/photo", async (c) => {
+async function itemWithPhotos(id: number) {
+  const { inventory, inventoryPhotos } = schema;
+  const item = db.select().from(inventory).where(eq(inventory.id, id)).get();
+  if (!item) return null;
+  const photos = db
+    .select()
+    .from(inventoryPhotos)
+    .where(eq(inventoryPhotos.itemId, id))
+    .orderBy(asc(inventoryPhotos.sortOrder))
+    .all();
+  return { ...item, photos };
+}
+
+// Upload satu atau lebih foto ke galeri item (admin only, dibatasi divisi sendiri)
+app.post("/inventory/items/:id/photos", async (c) => {
   const auth = requireAdmin(c);
   const id = Number(c.req.param("id"));
-  const { inventory } = schema;
+  const { inventory, inventoryPhotos } = schema;
   const existing = db.select().from(inventory).where(eq(inventory.id, id)).get();
   if (!existing) return c.json({ error: "Not found" }, 404);
   if (auth.division && existing.division !== auth.division) {
     throw new HttpError(403, `Admin ${auth.division} hanya boleh mengubah item divisi sendiri`);
   }
 
-  const body = await c.req.parseBody();
-  const file = body["photo"];
-  if (!(file instanceof File)) throw new HttpError(400, "File foto wajib diupload");
-  const ext = ALLOWED_IMAGE_TYPES[file.type];
-  if (!ext) throw new HttpError(400, "Format foto harus JPG, PNG, atau WEBP");
-  if (file.size > MAX_IMAGE_BYTES) throw new HttpError(400, "Ukuran foto maksimal 5MB");
+  const body = await c.req.parseBody({ all: true });
+  const raw = body["photos"];
+  const files = (Array.isArray(raw) ? raw : [raw]).filter(
+    (f): f is File => f instanceof File
+  );
+  if (files.length === 0) throw new HttpError(400, "File foto wajib diupload");
+  for (const file of files) {
+    if (!ALLOWED_IMAGE_TYPES[file.type]) {
+      throw new HttpError(400, "Format foto harus JPG, PNG, atau WEBP");
+    }
+    if (file.size > MAX_IMAGE_BYTES) throw new HttpError(400, "Ukuran tiap foto maksimal 5MB");
+  }
 
   await fs.mkdir(UPLOAD_DIR, { recursive: true });
   const safeCode = existing.itemCode.replace(/[^a-zA-Z0-9-_]/g, "_");
-  const filename = `${safeCode}-${Date.now()}.${ext}`;
-  const buffer = Buffer.from(await file.arrayBuffer());
-  await fs.writeFile(path.join(UPLOAD_DIR, filename), buffer);
+  const maxOrder =
+    db
+      .select({ max: sql<number | null>`max(${inventoryPhotos.sortOrder})` })
+      .from(inventoryPhotos)
+      .where(eq(inventoryPhotos.itemId, id))
+      .get()?.max ?? -1;
 
-  await deleteImageFile(existing.imagePath);
+  let nextOrder = maxOrder + 1;
+  let firstNewPath: string | null = null;
+  for (const file of files) {
+    const ext = ALLOWED_IMAGE_TYPES[file.type];
+    const filename = `${safeCode}-${Date.now()}-${nextOrder}.${ext}`;
+    const buffer = Buffer.from(await file.arrayBuffer());
+    await fs.writeFile(path.join(UPLOAD_DIR, filename), buffer);
+    const photoPath = `/api/uploads/inventory/${filename}`;
+    db.insert(inventoryPhotos).values({ itemId: id, path: photoPath, sortOrder: nextOrder }).run();
+    if (!firstNewPath) firstNewPath = photoPath;
+    nextOrder++;
+  }
 
-  const imagePath = `/api/uploads/inventory/${filename}`;
-  const res = db
-    .update(inventory)
-    .set({ imagePath, updatedAt: new Date().toISOString() })
-    .where(eq(inventory.id, id))
-    .returning()
-    .get();
-  return c.json(res);
+  if (!existing.imagePath && firstNewPath) {
+    db.update(inventory)
+      .set({ imagePath: firstNewPath, updatedAt: new Date().toISOString() })
+      .where(eq(inventory.id, id))
+      .run();
+  }
+
+  return c.json(await itemWithPhotos(id));
 });
 
-// Hapus foto item (admin only, dibatasi divisi sendiri)
-app.delete("/inventory/items/:id/photo", async (c) => {
+// Hapus satu foto dari galeri (admin only, dibatasi divisi sendiri)
+app.delete("/inventory/items/:id/photos/:photoId", async (c) => {
   const auth = requireAdmin(c);
   const id = Number(c.req.param("id"));
-  const { inventory } = schema;
+  const photoId = Number(c.req.param("photoId"));
+  const { inventory, inventoryPhotos } = schema;
   const existing = db.select().from(inventory).where(eq(inventory.id, id)).get();
   if (!existing) return c.json({ error: "Not found" }, 404);
   if (auth.division && existing.division !== auth.division) {
     throw new HttpError(403, `Admin ${auth.division} hanya boleh mengubah item divisi sendiri`);
   }
-  await deleteImageFile(existing.imagePath);
-  const res = db
-    .update(inventory)
-    .set({ imagePath: null, updatedAt: new Date().toISOString() })
-    .where(eq(inventory.id, id))
-    .returning()
+  const photo = db
+    .select()
+    .from(inventoryPhotos)
+    .where(and(eq(inventoryPhotos.id, photoId), eq(inventoryPhotos.itemId, id)))
     .get();
-  return c.json(res);
+  if (!photo) return c.json({ error: "Not found" }, 404);
+
+  await deleteImageFile(photo.path);
+  db.delete(inventoryPhotos).where(eq(inventoryPhotos.id, photoId)).run();
+
+  if (existing.imagePath === photo.path) {
+    const next = db
+      .select()
+      .from(inventoryPhotos)
+      .where(eq(inventoryPhotos.itemId, id))
+      .orderBy(asc(inventoryPhotos.sortOrder))
+      .get();
+    db.update(inventory)
+      .set({ imagePath: next?.path ?? null, updatedAt: new Date().toISOString() })
+      .where(eq(inventory.id, id))
+      .run();
+  }
+
+  return c.json(await itemWithPhotos(id));
+});
+
+// Jadikan salah satu foto galeri sebagai cover/thumbnail (admin only, dibatasi divisi sendiri)
+app.patch("/inventory/items/:id/photos/:photoId/cover", async (c) => {
+  const auth = requireAdmin(c);
+  const id = Number(c.req.param("id"));
+  const photoId = Number(c.req.param("photoId"));
+  const { inventory, inventoryPhotos } = schema;
+  const existing = db.select().from(inventory).where(eq(inventory.id, id)).get();
+  if (!existing) return c.json({ error: "Not found" }, 404);
+  if (auth.division && existing.division !== auth.division) {
+    throw new HttpError(403, `Admin ${auth.division} hanya boleh mengubah item divisi sendiri`);
+  }
+  const photo = db
+    .select()
+    .from(inventoryPhotos)
+    .where(and(eq(inventoryPhotos.id, photoId), eq(inventoryPhotos.itemId, id)))
+    .get();
+  if (!photo) return c.json({ error: "Not found" }, 404);
+
+  db.update(inventory)
+    .set({ imagePath: photo.path, updatedAt: new Date().toISOString() })
+    .where(eq(inventory.id, id))
+    .run();
+
+  return c.json(await itemWithPhotos(id));
 });
 
 // Summary KPI
@@ -570,7 +661,7 @@ app.get("/public/catalog", (c) => {
 
 app.get("/public/catalog/:itemCode", (c) => {
   const itemCode = c.req.param("itemCode");
-  const { inventory, tickets } = schema;
+  const { inventory, tickets, inventoryPhotos } = schema;
   const item = db
     .select({
       id: inventory.id,
@@ -605,9 +696,16 @@ app.get("/public/catalog/:itemCode", (c) => {
     .limit(20)
     .all();
 
+  const photos = db
+    .select({ id: inventoryPhotos.id, path: inventoryPhotos.path })
+    .from(inventoryPhotos)
+    .where(eq(inventoryPhotos.itemId, item.id))
+    .orderBy(asc(inventoryPhotos.sortOrder))
+    .all();
+
   const { id, ...publicItem } = item;
   void id;
-  return c.json({ ...publicItem, history });
+  return c.json({ ...publicItem, photos, history });
 });
 
 /* =========================
