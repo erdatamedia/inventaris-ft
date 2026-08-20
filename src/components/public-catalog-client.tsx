@@ -78,7 +78,7 @@ export function PublicCatalogClient() {
           {items.map((it) => (
             <Link
               key={it.itemCode}
-              href={`/katalog/${encodeURIComponent(it.itemCode)}`}
+              href={`/katalog/${it.itemCode}`}
               className="rounded-lg border bg-card overflow-hidden hover:border-foreground/20 transition-colors"
             >
               {it.imagePath ? (

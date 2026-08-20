@@ -66,9 +66,14 @@ function formatDate(iso?: string | null) {
 export default async function PublicItemDetailPage({
   params,
 }: {
-  params: Promise<{ itemCode: string }>;
+  params: Promise<{ itemCode: string[] }>;
 }) {
-  const { itemCode } = await params;
+  const { itemCode: itemCodeSegments } = await params;
+  // Kode inventaris (mis. INV/IT/2026/001) mengandung "/", jadi route ini pakai catch-all
+  // segment dan disatukan lagi di sini — bukan [itemCode] tunggal, karena Next.js menolak
+  // "%2F" di dalam satu dynamic segment. decodeURIComponent per-segmen juga menangani link
+  // lama yang masih mengirim seluruh kode sebagai satu segmen dengan "/" ter-encode (%2F).
+  const itemCode = itemCodeSegments.map((s) => decodeURIComponent(s)).join("/");
   const base = await getBaseUrl();
   const res = await fetch(`${base}/api/public/catalog/${encodeURIComponent(itemCode)}`, {
     cache: "no-store",

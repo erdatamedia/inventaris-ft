@@ -42,7 +42,7 @@ export default async function LabelPrintPage({
   }
   const item = (await res.json()) as InventoryItem;
 
-  const publicUrl = `${base}/katalog/${encodeURIComponent(item.itemCode)}`;
+  const publicUrl = `${base}/katalog/${item.itemCode}`;
   const qrDataUrl = await QRCode.toDataURL(publicUrl, { margin: 1, width: 240 });
 
   return (
