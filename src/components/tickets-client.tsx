@@ -43,6 +43,13 @@ const statusLabel: Record<Ticket["status"], string> = {
   CANCELED: "Dibatalkan",
 };
 
+const statusColor: Record<Ticket["status"], string> = {
+  OPEN: "bg-amber-500/15 text-amber-600 dark:text-amber-400",
+  IN_PROGRESS: "bg-blue-500/15 text-blue-600 dark:text-blue-400",
+  DONE: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400",
+  CANCELED: "bg-muted text-muted-foreground",
+};
+
 export function TicketsClient({ role }: { role: "admin" | "wd2" }) {
   const canEdit = role === "admin";
   const toast = useToast();
@@ -134,28 +141,51 @@ export function TicketsClient({ role }: { role: "admin" | "wd2" }) {
         itemLabel(t.itemId),
         t.type,
         t.title,
-        t.status,
+        <span
+          key={`status-${t.id}`}
+          className={`text-xs px-2 py-1 rounded-full whitespace-nowrap ${statusColor[t.status]}`}
+        >
+          {statusLabel[t.status]}
+        </span>,
         `Rp ${nf.format(t.cost || 0)}`,
         ...(canEdit
           ? [
               <div key={t.id} className="flex gap-2">
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  onClick={() => changeStatus(t.id, "IN_PROGRESS")}
-                >
-                  Start
-                </Button>
-                <Button size="sm" onClick={() => changeStatus(t.id, "DONE")}>
-                  Done
-                </Button>
-                <Button
-                  size="sm"
-                  variant="destructive"
-                  onClick={() => changeStatus(t.id, "CANCELED")}
-                >
-                  Cancel
-                </Button>
+                {t.status === "OPEN" && (
+                  <>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => changeStatus(t.id, "IN_PROGRESS")}
+                    >
+                      Start
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="destructive"
+                      onClick={() => changeStatus(t.id, "CANCELED")}
+                    >
+                      Cancel
+                    </Button>
+                  </>
+                )}
+                {t.status === "IN_PROGRESS" && (
+                  <>
+                    <Button size="sm" onClick={() => changeStatus(t.id, "DONE")}>
+                      Done
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="destructive"
+                      onClick={() => changeStatus(t.id, "CANCELED")}
+                    >
+                      Cancel
+                    </Button>
+                  </>
+                )}
+                {(t.status === "DONE" || t.status === "CANCELED") && (
+                  <span className="text-xs text-muted-foreground">Tidak ada aksi</span>
+                )}
               </div>,
             ]
           : []),
