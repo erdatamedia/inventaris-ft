@@ -14,6 +14,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { useToast } from "@/components/toast-provider";
 
 type Log = {
   id: number;
@@ -38,6 +39,7 @@ const statusStyle: Record<Log["status"], string> = {
 
 export function MonitoringClient({ role }: { role: "admin" | "wd2" }) {
   const canEdit = role === "admin";
+  const toast = useToast();
   const [loading, setLoading] = useState(true);
   const [logs, setLogs] = useState<Log[]>([]);
   const [latestByItem, setLatestByItem] = useState<Log[]>([]);
@@ -135,8 +137,10 @@ export function MonitoringClient({ role }: { role: "admin" | "wd2" }) {
       setShowCreate(false);
       await load();
       await loadOverview();
+      toast.success("Log monitoring berhasil ditambahkan");
     } else {
-      alert("Gagal menambah log");
+      const data = await res.json().catch(() => ({}));
+      toast.error(data.error || "Gagal menambah log");
     }
   }
 

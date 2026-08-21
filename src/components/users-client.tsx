@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
 import { Plus, KeyRound } from "lucide-react";
+import { useToast } from "@/components/toast-provider";
 
 type User = {
   id: number;
@@ -17,6 +18,7 @@ type User = {
 };
 
 export function UsersClient() {
+  const toast = useToast();
   const [loading, setLoading] = useState(true);
   const [users, setUsers] = useState<User[]>([]);
   const [showCreate, setShowCreate] = useState(false);
@@ -24,7 +26,6 @@ export function UsersClient() {
   const [resetting, setResetting] = useState<User | null>(null);
   const [resetPassword, setResetPassword] = useState("");
   const [resetError, setResetError] = useState("");
-  const [successMsg, setSuccessMsg] = useState("");
 
   const headers = ["Username", "Nama", "Peran", "Divisi", "Aksi"];
 
@@ -56,11 +57,12 @@ export function UsersClient() {
     if (res.ok) {
       (document.getElementById("user-form") as HTMLFormElement)?.reset();
       setShowCreate(false);
-      setSuccessMsg(`Akun admin ${payload.username} berhasil dibuat.`);
       await load();
+      toast.success(`Akun admin ${payload.username} berhasil dibuat`);
     } else {
       const data = await res.json().catch(() => ({}));
       setCreateError(data.error || "Gagal membuat akun");
+      toast.error(data.error || "Gagal membuat akun");
     }
   }
 
@@ -77,11 +79,12 @@ export function UsersClient() {
       body: JSON.stringify({ newPassword: resetPassword }),
     });
     if (res.ok) {
-      setSuccessMsg(`Password untuk ${resetting.username} berhasil direset.`);
+      toast.success(`Password untuk ${resetting.username} berhasil direset`);
       setResetting(null);
       setResetPassword("");
     } else {
       setResetError("Gagal mereset password");
+      toast.error("Gagal mereset password");
     }
   }
 
@@ -110,12 +113,6 @@ export function UsersClient() {
 
   return (
     <div className="space-y-4">
-      {successMsg && (
-        <div className="text-sm rounded-md bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 px-3 py-2">
-          {successMsg}
-        </div>
-      )}
-
       <div className="flex justify-end">
         <Button onClick={() => setShowCreate(true)}>
           <Plus size={16} /> Tambah Admin Divisi

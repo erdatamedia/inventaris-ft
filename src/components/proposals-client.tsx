@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
 import Link from "next/link";
 import { Printer, Plus } from "lucide-react";
+import { useToast } from "@/components/toast-provider";
 
 type Proposal = {
   id: number;
@@ -47,6 +48,7 @@ const statusColor: Record<Proposal["status"], string> = {
 };
 
 export function ProposalsClient({ role }: { role: "admin" | "wd2" }) {
+  const toast = useToast();
   const [loading, setLoading] = useState(true);
   const [proposals, setProposals] = useState<Proposal[]>([]);
   const [openTickets, setOpenTickets] = useState<Ticket[]>([]);
@@ -113,16 +115,23 @@ export function ProposalsClient({ role }: { role: "admin" | "wd2" }) {
       setSelected([]);
       setShowCreate(false);
       await load();
+      toast.success("Draft ajuan berhasil dibuat");
     } else {
       const data = await res.json().catch(() => ({}));
       setError(data.error || "Gagal membuat ajuan");
+      toast.error(data.error || "Gagal membuat ajuan");
     }
   }
 
   async function submitProposal(id: number) {
     const res = await fetch(`/api/proposals/${id}/submit`, { method: "POST" });
-    if (res.ok) await load();
-    else alert("Gagal mengajukan ke WD2");
+    if (res.ok) {
+      await load();
+      toast.success("Ajuan berhasil dikirim ke WD 2");
+    } else {
+      const data = await res.json().catch(() => ({}));
+      toast.error(data.error || "Gagal mengajukan ke WD2");
+    }
   }
 
   function openDecision(id: number, decision: "APPROVED" | "REJECTED") {
@@ -143,10 +152,13 @@ export function ProposalsClient({ role }: { role: "admin" | "wd2" }) {
       body: JSON.stringify({ decision: deciding.decision, note: decisionNote }),
     });
     if (res.ok) {
+      const wasApproval = deciding.decision === "APPROVED";
       setDeciding(null);
       await load();
+      toast.success(wasApproval ? "Ajuan disetujui" : "Ajuan ditolak");
     } else {
       setDecisionError("Gagal menyimpan keputusan");
+      toast.error("Gagal menyimpan keputusan");
     }
   }
 
@@ -157,7 +169,13 @@ export function ProposalsClient({ role }: { role: "admin" | "wd2" }) {
     }
     setConfirmingRemove(null);
     const res = await fetch(`/api/proposals/${id}`, { method: "DELETE" });
-    if (res.ok) await load();
+    if (res.ok) {
+      await load();
+      toast.success("Draft ajuan berhasil dihapus");
+    } else {
+      const data = await res.json().catch(() => ({}));
+      toast.error(data.error || "Gagal menghapus draft ajuan");
+    }
   }
 
   if (loading) return <div>Memuat…</div>;

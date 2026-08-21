@@ -8,6 +8,7 @@ import { Modal } from "@/components/ui/modal";
 import { Plus, Tag, ImageOff, Star, X } from "lucide-react";
 import Link from "next/link";
 import { resizeImageFile } from "@/lib/image";
+import { useToast } from "@/components/toast-provider";
 
 type InventoryPhoto = { id: number; path: string };
 
@@ -38,6 +39,7 @@ export function InventoryClient({
   division: string | null;
 }) {
   const canEdit = role === "admin";
+  const toast = useToast();
   const [loading, setLoading] = useState(true);
   const [items, setItems] = useState<InventoryItem[]>([]);
   const [q, setQ] = useState("");
@@ -114,11 +116,13 @@ export function InventoryClient({
         await load();
         setPhotoError("");
         setEditing(created);
+        toast.success(`Item "${created.name}" berhasil ditambahkan`);
       } else {
-        alert("Gagal menambah item");
+        const data = await res.json().catch(() => ({}));
+        toast.error(data.error || "Gagal menambah item");
       }
     },
-    [load]
+    [load, toast]
   );
 
   const onEdit = useCallback(async (it: InventoryItem) => {
@@ -140,11 +144,13 @@ export function InventoryClient({
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
         setDeleteError(data.error || "Gagal menghapus item");
+        toast.error(data.error || "Gagal menghapus item");
         return;
       }
       await load();
+      toast.success("Item berhasil dihapus");
     },
-    [load, confirmingDelete]
+    [load, confirmingDelete, toast]
   );
 
   const onUpdate = useCallback(
@@ -170,13 +176,15 @@ export function InventoryClient({
         body: JSON.stringify(payload),
       });
       if (!res.ok) {
-        alert("Gagal memperbarui item");
+        const data = await res.json().catch(() => ({}));
+        toast.error(data.error || "Gagal memperbarui item");
         return;
       }
       setEditing(null);
       await load();
+      toast.success("Perubahan berhasil disimpan");
     },
-    [editing, load]
+    [editing, load, toast]
   );
 
   const uploadPhotos = useCallback(
@@ -198,12 +206,17 @@ export function InventoryClient({
         const updated = (await res.json()) as InventoryItem;
         setEditing(updated);
         await load();
+        toast.success(
+          files.length > 1 ? `${files.length} foto berhasil diupload` : "Foto berhasil diupload"
+        );
       } else {
         const data = await res.json().catch(() => ({}));
-        setPhotoError(data.error || "Gagal mengupload foto");
+        const message = data.error || "Gagal mengupload foto";
+        setPhotoError(message);
+        toast.error(message);
       }
     },
-    [editing, load]
+    [editing, load, toast]
   );
 
   const removePhoto = useCallback(
@@ -219,11 +232,13 @@ export function InventoryClient({
         const updated = (await res.json()) as InventoryItem;
         setEditing(updated);
         await load();
+        toast.success("Foto berhasil dihapus");
       } else {
         setPhotoError("Gagal menghapus foto");
+        toast.error("Gagal menghapus foto");
       }
     },
-    [editing, load]
+    [editing, load, toast]
   );
 
   const setCoverPhoto = useCallback(
@@ -239,11 +254,13 @@ export function InventoryClient({
         const updated = (await res.json()) as InventoryItem;
         setEditing(updated);
         await load();
+        toast.success("Foto sampul diperbarui");
       } else {
         setPhotoError("Gagal mengatur foto sampul");
+        toast.error("Gagal mengatur foto sampul");
       }
     },
-    [editing, load]
+    [editing, load, toast]
   );
 
   const rows = useMemo(() => {

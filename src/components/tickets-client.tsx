@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/select";
 import { Modal } from "@/components/ui/modal";
 import { Plus } from "lucide-react";
+import { useToast } from "@/components/toast-provider";
 
 type Ticket = {
   id: number;
@@ -35,8 +36,16 @@ type InventoryOption = {
 
 const nf = new Intl.NumberFormat("id-ID");
 
+const statusLabel: Record<Ticket["status"], string> = {
+  OPEN: "Menunggu",
+  IN_PROGRESS: "Dikerjakan",
+  DONE: "Selesai",
+  CANCELED: "Dibatalkan",
+};
+
 export function TicketsClient({ role }: { role: "admin" | "wd2" }) {
   const canEdit = role === "admin";
+  const toast = useToast();
   const searchParams = useSearchParams();
   const presetItemId = searchParams.get("itemId") || "";
   const [loading, setLoading] = useState(true);
@@ -102,14 +111,20 @@ export function TicketsClient({ role }: { role: "admin" | "wd2" }) {
 
   const changeStatus = useCallback(
     async (id: number, s: Ticket["status"]) => {
-      await fetch(`/api/tickets/${id}/status`, {
+      const res = await fetch(`/api/tickets/${id}/status`, {
         method: "PATCH",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ status: s }),
       });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        toast.error(data.error || "Gagal memperbarui status tiket");
+        return;
+      }
       await load();
+      toast.success(`Status tiket diubah ke ${statusLabel[s]}`);
     },
-    [load]
+    [load, toast]
   );
 
   const rows = useMemo(
@@ -165,8 +180,10 @@ export function TicketsClient({ role }: { role: "admin" | "wd2" }) {
       (document.getElementById("ticket-form") as HTMLFormElement)?.reset();
       setShowCreate(false);
       await load();
+      toast.success("Tiket berhasil dibuat");
     } else {
-      alert("Gagal membuat tiket");
+      const data = await res.json().catch(() => ({}));
+      toast.error(data.error || "Gagal membuat tiket");
     }
   }
 
