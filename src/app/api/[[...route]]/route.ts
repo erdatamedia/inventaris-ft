@@ -68,6 +68,32 @@ app.onError((err, c) => {
 app.get("/health", (c) => c.json({ ok: true, at: new Date().toISOString() }));
 
 /* =========================
+ * LOG AKTIVITAS (otomatis, dicatat sistem sendiri — lihat monitoring-client.tsx)
+ * ========================= */
+function logActivity(params: {
+  division: string;
+  entityType: "INVENTORY" | "TICKET" | "PROPOSAL";
+  entityId?: number;
+  action: string;
+  message: string;
+  actorId: number;
+}) {
+  const { activityLogs, users } = schema;
+  const actor = db.select({ name: users.name }).from(users).where(eq(users.id, params.actorId)).get();
+  db.insert(activityLogs)
+    .values({
+      division: params.division,
+      entityType: params.entityType,
+      entityId: params.entityId,
+      action: params.action,
+      message: params.message,
+      actorId: params.actorId,
+      actorName: actor?.name ?? "",
+    })
+    .run();
+}
+
+/* =========================
  * AUTH
  * ========================= */
 app.post("/auth/login", async (c) => {
@@ -309,6 +335,14 @@ app.post("/inventory/items", async (c) => {
   const { inventory } = schema;
   const itemCode = generateItemCode(data.division);
   const res = db.insert(inventory).values({ ...data, itemCode }).returning().get();
+  logActivity({
+    division: data.division,
+    entityType: "INVENTORY",
+    entityId: res.id,
+    action: "CREATED",
+    message: `Menambahkan item ${itemCode} — ${data.name}`,
+    actorId: auth.userId,
+  });
   return c.json(res, 201);
 });
 
@@ -360,6 +394,27 @@ app.patch("/inventory/items/:id", async (c) => {
     .where(eq(inventory.id, id))
     .returning()
     .get();
+
+  if (data.condition && data.condition !== existing.condition) {
+    logActivity({
+      division: res.division,
+      entityType: "INVENTORY",
+      entityId: id,
+      action: "CONDITION_CHANGED",
+      message: `Kondisi ${res.itemCode} — ${res.name} diubah dari "${existing.condition}" ke "${data.condition}"`,
+      actorId: auth.userId,
+    });
+  } else {
+    logActivity({
+      division: res.division,
+      entityType: "INVENTORY",
+      entityId: id,
+      action: "UPDATED",
+      message: `Memperbarui data item ${res.itemCode} — ${res.name}`,
+      actorId: auth.userId,
+    });
+  }
+
   return c.json(res);
 });
 
@@ -404,6 +459,14 @@ app.delete("/inventory/items/:id", async (c) => {
   db.delete(inventoryPhotos).where(eq(inventoryPhotos.itemId, id)).run();
 
   const r = db.delete(inventory).where(eq(inventory.id, id)).run();
+  logActivity({
+    division: existing.division,
+    entityType: "INVENTORY",
+    entityId: id,
+    action: "DELETED",
+    message: `Menghapus item ${existing.itemCode} — ${existing.name}`,
+    actorId: auth.userId,
+  });
   return c.json({ ok: true, changes: r.changes });
 });
 
@@ -616,10 +679,26 @@ app.get("/inventory/summary", (c) => {
     .orderBy(asc(inventory.division))
     .all();
 
+  const needsAttention = db
+    .select({
+      id: inventory.id,
+      itemCode: inventory.itemCode,
+      name: inventory.name,
+      division: inventory.division,
+      condition: inventory.condition,
+      conditionNote: inventory.conditionNote,
+    })
+    .from(inventory)
+    .where(and(scope, sql`${inventory.condition} != 'Baik'`))
+    .orderBy(desc(inventory.updatedAt))
+    .limit(50)
+    .all();
+
   return c.json({
     total_items: totalItems,
     grand_total: grandTotal,
     by_division: byDivision,
+    needs_attention: needsAttention,
   });
 });
 
@@ -757,6 +836,14 @@ app.post("/tickets", async (c) => {
     throw new HttpError(403, `Admin ${auth.division} hanya boleh membuat tiket untuk item divisi sendiri`);
   }
   const res = db.insert(tickets).values({ ...data, division: item.division }).returning().get();
+  logActivity({
+    division: item.division,
+    entityType: "TICKET",
+    entityId: res.id,
+    action: "CREATED",
+    message: `Membuat tiket ${data.type === "UPGRADE" ? "upgrade" : "maintenance"} untuk ${item.itemCode}: ${data.title}`,
+    actorId: auth.userId,
+  });
   return c.json(res, 201);
 });
 
@@ -780,6 +867,20 @@ app.patch("/tickets/:id/status", async (c) => {
     .where(eq(tickets.id, id))
     .returning()
     .get();
+  const ticketStatusLabel: Record<typeof data.status, string> = {
+    OPEN: "Menunggu",
+    IN_PROGRESS: "Dikerjakan",
+    DONE: "Selesai",
+    CANCELED: "Dibatalkan",
+  };
+  logActivity({
+    division: existing.division ?? "",
+    entityType: "TICKET",
+    entityId: id,
+    action: "STATUS_CHANGED",
+    message: `Status tiket "${existing.title}" diubah ke ${ticketStatusLabel[data.status]}`,
+    actorId: auth.userId,
+  });
   return c.json(res);
 });
 
@@ -899,6 +1000,15 @@ app.post("/proposals", async (c) => {
     .where(inArray(tickets.id, data.ticketIds))
     .run();
 
+  logActivity({
+    division: auth.division,
+    entityType: "PROPOSAL",
+    entityId: proposal.id,
+    action: "CREATED",
+    message: `Membuat draft ajuan ${number}: ${data.title}`,
+    actorId: auth.userId,
+  });
+
   return c.json(proposal, 201);
 });
 
@@ -925,6 +1035,14 @@ app.post("/proposals/:id/submit", (c) => {
     .where(eq(proposals.id, id))
     .returning()
     .get();
+  logActivity({
+    division: existing.division,
+    entityType: "PROPOSAL",
+    entityId: id,
+    action: "SUBMITTED",
+    message: `Mengajukan ${existing.number} ke WD 2`,
+    actorId: auth.userId,
+  });
   return c.json(res);
 });
 
@@ -956,6 +1074,14 @@ app.post("/proposals/:id/decision", async (c) => {
     .where(eq(proposals.id, id))
     .returning()
     .get();
+  logActivity({
+    division: existing.division,
+    entityType: "PROPOSAL",
+    entityId: id,
+    action: "DECIDED",
+    message: `Ajuan ${existing.number} ${data.decision === "APPROVED" ? "disetujui" : "ditolak"} oleh WD 2`,
+    actorId: auth.userId,
+  });
   return c.json(res);
 });
 
@@ -974,6 +1100,14 @@ app.delete("/proposals/:id", (c) => {
   }
   db.update(tickets).set({ proposalId: null }).where(eq(tickets.proposalId, id)).run();
   db.delete(proposals).where(eq(proposals.id, id)).run();
+  logActivity({
+    division: existing.division,
+    entityType: "PROPOSAL",
+    entityId: id,
+    action: "DELETED",
+    message: `Menghapus draft ajuan ${existing.number}`,
+    actorId: auth.userId,
+  });
   return c.json({ ok: true });
 });
 
@@ -1039,48 +1173,26 @@ app.post("/notifications/mark-seen", (c) => {
 /* =========================
  * MONITORING
  * ========================= */
+// Log aktivitas otomatis — dicatat sistem sendiri dari kegiatan inventaris/maintenance/ajuan
+// (lihat logActivity di atas), bukan input manual admin.
 app.get("/monitor/logs", (c) => {
   const auth = requireAuth(c);
-  const { monitorLogs } = schema;
-  const itemId = Number(c.req.query("itemId") || 0);
-  const status = (c.req.query("status") || "").toUpperCase();
+  const { activityLogs } = schema;
+  const entityType = (c.req.query("entityType") || "").toUpperCase();
+  const division = (c.req.query("division") || "").trim();
   const where = and(
-    auth.role === "admin" && auth.division ? eq(monitorLogs.division, auth.division) : undefined,
-    itemId ? sql`${monitorLogs.itemId} = ${itemId}` : undefined,
-    status ? sql`upper(${monitorLogs.status}) = ${status}` : undefined
+    auth.role === "admin" && auth.division ? eq(activityLogs.division, auth.division) : undefined,
+    auth.role === "wd2" && division ? eq(activityLogs.division, division) : undefined,
+    entityType ? eq(activityLogs.entityType, entityType) : undefined
   );
   const data = db
     .select()
-    .from(monitorLogs)
+    .from(activityLogs)
     .where(where)
-    .orderBy(desc(monitorLogs.createdAt))
-    .limit(500)
+    .orderBy(desc(activityLogs.createdAt))
+    .limit(200)
     .all();
   return c.json({ items: data });
-});
-
-app.post("/monitor/logs", async (c) => {
-  const auth = requireAdmin(c);
-  const body = await c.req.json();
-  const shape = z.object({
-    itemId: z.number().int().min(1),
-    status: z.enum(["UP", "DOWN", "WARN"]).default("UP"),
-    metric: z.string().optional().default(""),
-    note: z.string().optional().default(""),
-  });
-  const data = shape.parse(body);
-  const { inventory, monitorLogs } = schema;
-  const item = db.select().from(inventory).where(eq(inventory.id, data.itemId)).get();
-  if (!item) throw new HttpError(404, "Item tidak ditemukan");
-  if (auth.division && item.division !== auth.division) {
-    throw new HttpError(403, `Admin ${auth.division} hanya boleh menambah log untuk item divisi sendiri`);
-  }
-  const res = db
-    .insert(monitorLogs)
-    .values({ ...data, division: item.division })
-    .returning()
-    .get();
-  return c.json(res, 201);
 });
 
 export const GET = handle(app);

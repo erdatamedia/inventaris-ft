@@ -73,7 +73,7 @@ export const proposals = sqliteTable("proposals", {
   updatedAt: text("updated_at").default(sql`CURRENT_TIMESTAMP`),
 });
 
-/** MONITORING LOG */
+/** MONITORING LOG (lama, dipertahankan agar data historis tidak hilang — tidak dipakai lagi) */
 export const monitorLogs = sqliteTable("monitor_logs", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   itemId: integer("item_id").notNull(), // optional: null jika host bebas → ubah sesuai kebutuhan
@@ -81,5 +81,19 @@ export const monitorLogs = sqliteTable("monitor_logs", {
   status: text("status").notNull().default("UP"), // UP/DOWN/WARN
   metric: text("metric").default(""), // JSON kecil/teks: {cpu:20, mem:40}
   note: text("note").default(""),
+  createdAt: text("created_at").default(sql`CURRENT_TIMESTAMP`),
+});
+
+/** LOG AKTIVITAS OTOMATIS — dicatat sistem sendiri dari kegiatan inventaris/maintenance/ajuan,
+ *  bukan input manual, supaya halaman Monitoring jadi riwayat kegiatan yang bisa dipercaya. */
+export const activityLogs = sqliteTable("activity_logs", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  division: text("division").notNull(),
+  entityType: text("entity_type").notNull(), // INVENTORY | TICKET | PROPOSAL
+  entityId: integer("entity_id"),
+  action: text("action").notNull(), // CREATED | UPDATED | DELETED | STATUS_CHANGED | SUBMITTED | DECIDED
+  message: text("message").notNull(),
+  actorId: integer("actor_id"),
+  actorName: text("actor_name").default(""),
   createdAt: text("created_at").default(sql`CURRENT_TIMESTAMP`),
 });
