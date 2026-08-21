@@ -10,6 +10,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { formatDateTimeID, formatDateID } from "@/lib/datetime";
 
 type ActivityLog = {
   id: number;
@@ -50,7 +51,7 @@ const entityLabel: Record<ActivityLog["entityType"], string> = {
 
 function formatDateTime(iso?: string) {
   if (!iso) return "";
-  return new Date(iso).toLocaleString("id-ID", {
+  return formatDateTimeID(iso, {
     day: "2-digit",
     month: "short",
     year: "numeric",
@@ -96,11 +97,7 @@ export function MonitoringClient({ role }: { role: "admin" | "wd2" }) {
     const groups = new Map<string, ActivityLog[]>();
     for (const log of logs) {
       const key = log.createdAt
-        ? new Date(log.createdAt).toLocaleDateString("id-ID", {
-            day: "2-digit",
-            month: "long",
-            year: "numeric",
-          })
+        ? formatDateID(log.createdAt, { day: "2-digit", month: "long", year: "numeric" })
         : "-";
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key)!.push(log);

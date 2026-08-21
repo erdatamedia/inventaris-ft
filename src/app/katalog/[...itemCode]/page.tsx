@@ -4,6 +4,7 @@ import { headers as nextHeaders } from "next/headers";
 import { ArrowLeft, Wrench, ArrowUpCircle } from "lucide-react";
 import { PageTransition } from "@/components/page-transition";
 import { PhotoGallery } from "@/components/photo-gallery";
+import { formatDateID } from "@/lib/datetime";
 
 type HistoryEntry = {
   id: number;
@@ -57,12 +58,7 @@ async function getBaseUrl() {
 }
 
 function formatDate(iso?: string | null) {
-  if (!iso) return "-";
-  return new Date(iso).toLocaleDateString("id-ID", {
-    day: "2-digit",
-    month: "long",
-    year: "numeric",
-  });
+  return formatDateID(iso, { day: "2-digit", month: "long", year: "numeric" });
 }
 
 export default async function PublicItemDetailPage({

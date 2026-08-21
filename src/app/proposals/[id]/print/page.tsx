@@ -2,6 +2,7 @@ import { redirect, notFound } from "next/navigation";
 import { headers as nextHeaders, cookies } from "next/headers";
 import { getCurrentUser } from "@/lib/auth-server";
 import { PrintButton } from "@/components/print-button";
+import { formatDateID } from "@/lib/datetime";
 
 const nf = new Intl.NumberFormat("id-ID");
 
@@ -39,12 +40,7 @@ async function getBaseUrl() {
 }
 
 function formatDate(iso?: string | null) {
-  if (!iso) return "-";
-  return new Date(iso).toLocaleDateString("id-ID", {
-    day: "2-digit",
-    month: "long",
-    year: "numeric",
-  });
+  return formatDateID(iso, { day: "2-digit", month: "long", year: "numeric" });
 }
 
 export default async function PrintProposalPage({
